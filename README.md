@@ -1,8 +1,10 @@
-# Laptop Keyboard Switch
+# KeyDock
 
 Automatically turn off your laptop keyboard when a saved external keyboard connects. Disconnect the last saved keyboard to restore laptop input. Press **Ctrl + Alt + K** to switch manually.
 
-**[Download the Windows x64 installer](https://github.com/saiprasadprusty2004/acer-keyboard-switch/releases/latest/download/LaptopKeyboardSwitch-Setup.exe)** · [Release notes and checksum](https://github.com/saiprasadprusty2004/acer-keyboard-switch/releases/latest) · [Uninstall](#uninstall)
+**[Download the Windows x64 installer](https://github.com/saiprasadprusty2004/keydock/releases/latest/download/LaptopKeyboardSwitch-Setup.exe)** · [Release notes and checksum](https://github.com/saiprasadprusty2004/keydock/releases/latest) · [Uninstall](#uninstall)
+
+**KeyDock 3.0.0 appears as Laptop Keyboard Switch in Windows.** The installer and Start menu shortcuts keep their original names.
 
 Version 3 removes the Acer and ASUS model checks. During setup, press Space once on each keyboard so Windows can identify them. You can save more than one external keyboard. Each new one requires a single enrollment so a mouse, dock or other device with a keyboard interface won't count as a backup just because it connected.
 
@@ -24,7 +26,7 @@ Windows security or anti-cheat software may block the driver or prevent a game f
 ## Install
 
 1. Connect the external keyboard. In a text editor, verify that **both** keyboards type.
-2. Download [LaptopKeyboardSwitch-Setup.exe](https://github.com/saiprasadprusty2004/acer-keyboard-switch/releases/latest/download/LaptopKeyboardSwitch-Setup.exe). Compare `Get-FileHash .\LaptopKeyboardSwitch-Setup.exe` in PowerShell with `SHA256SUMS.txt` from the [same release](https://github.com/saiprasadprusty2004/acer-keyboard-switch/releases/latest).
+2. Download [LaptopKeyboardSwitch-Setup.exe](https://github.com/saiprasadprusty2004/keydock/releases/latest/download/LaptopKeyboardSwitch-Setup.exe). Compare `Get-FileHash .\LaptopKeyboardSwitch-Setup.exe` in PowerShell with `SHA256SUMS.txt` from the [same release](https://github.com/saiprasadprusty2004/keydock/releases/latest).
 3. Open the installer normally from your account. Click its window, then tap and release **Space on the laptop**. At the second prompt, tap and release **Space on the external keyboard**.
 4. Check the order carefully. The **first** keyboard is the one the app will switch off. Cancel and start again if you pressed them in reverse.
 5. Confirm setup and approve the Windows administrator prompt. Keep both keyboards connected. Save your work and restart Windows once.
@@ -64,7 +66,7 @@ Manual restoration lasts until the next full disconnect and reconnect or a sessi
 2. Confirm removal, approve the administrator prompt and restart Windows.
 3. After successful removal, you can delete the remaining setup executable and empty app folder at `%LOCALAPPDATA%\Programs\Laptop Keyboard Toggle`.
 
-Never delete `keyboard.sys` manually while Windows references it. If the keyboard stops responding, try the external keyboard, the Windows on-screen keyboard under Accessibility, or the mouse recovery controls. If removal fails, keep the setup files and [report the error code](https://github.com/saiprasadprusty2004/acer-keyboard-switch/issues). Omit usernames, serial numbers, Bluetooth addresses and full device IDs.
+Never delete `keyboard.sys` manually while Windows references it. If the keyboard stops responding, try the external keyboard, the Windows on-screen keyboard under Accessibility, or the mouse recovery controls. If removal fails, keep the setup files and [report the error code](https://github.com/saiprasadprusty2004/keydock/issues). Omit usernames, serial numbers, Bluetooth addresses and full device IDs.
 
 ## Troubleshooting
 
@@ -99,6 +101,6 @@ The build runs device selection, Space handling and connection tests, builds the
 - [Pairing](src/Pairing.cs) uses foreground [Windows Raw Input](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getrawinputdeviceinfow) to identify the source of a Space release. [Hardware checks](src/Hardware.cs) validate device class, service, connection state and distinct identities. The app stores the selected target in the driver service settings and saved external IDs under `HKCU\Software\LaptopKeyboardSwitch`.
 - [Setup](src/Setup.cs) rechecks both devices and registers a device-specific upper filter. [The installer](src/Installer.cs) prepares shortcuts and [checks the driver package](src/DriverPackage.cs).
 - [Automatic switching](src/Automatic.cs) runs at sign-in via the `AcerKeyboardAutoSwitch` Run entry. It waits for a stable connection. [Manual switching](src/KeyboardSwitch.cs) requires one matching driver slot. The [shortcut launcher](src/SwitchLauncher.cs) exits after each press so Windows can run it again.
-- The [native library](native/interception.c) discards blocked events and clears the temporary buffer. The app does not store keystroke history. The repository address and some internal filenames keep their original names for continuity.
+- The [native library](native/interception.c) discards blocked events and clears the temporary buffer. The app does not store keystroke history. Some internal filenames keep their original names for continuity.
 
 See [third-party notices and license texts](THIRD-PARTY.md).
