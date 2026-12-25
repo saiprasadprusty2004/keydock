@@ -1,0 +1,9 @@
+/dist/
+/build/
+*.user
+*.pdb
+*.lnk
+*.dll
+*.exe
+*.sys
+*.zip
