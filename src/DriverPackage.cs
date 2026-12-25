@@ -23,7 +23,7 @@ internal static class DriverPackage
     internal static byte[] Fetch(){
         ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
         using(var client=new WebClient()){
-            client.Headers["User-Agent"]="AcerKeyboardSwitch/2.2";
+            client.Headers["User-Agent"]="LaptopKeyboardSwitch/3.0";
             return client.DownloadData(Download);
         }
     }

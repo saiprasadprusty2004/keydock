@@ -8,11 +8,11 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyVersion("3.0.0.0")]
 internal static class Installer
 {
-    const string Title="Acer Keyboard Switch";
-    const string Self="AcerKeyboardSwitch-Setup.exe";
+    const string Title="Laptop Keyboard Switch";
+    const string Self="LaptopKeyboardSwitch-Setup.exe";
     const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
     const string RunName="AcerKeyboardAutoSwitch";
     const string Auto="Automatic Keyboard Switching.exe";
@@ -29,7 +29,8 @@ internal static class Installer
             new[]{Path.Combine(desktop,"Laptop Keyboard Toggle.lnk"),Launcher,"","CTRL+ALT+K"},
             new[]{Path.Combine(menu,"Enable Laptop Keyboard.lnk"),Toggle,"--enable",""},
             new[]{Path.Combine(menu,"Automatic Keyboard Switching.lnk"),Auto,"--settings",""},
-            new[]{Path.Combine(menu,"Uninstall Acer Keyboard Switch.lnk"),Self,"--remove",""}
+            new[]{Path.Combine(menu,"Manage External Keyboards.lnk"),Self,"--keyboards",""},
+            new[]{Path.Combine(menu,"Uninstall Laptop Keyboard Switch.lnk"),Self,"--remove",""}
         };
     }
     static bool Admin(){
@@ -80,7 +81,7 @@ internal static class Installer
         try{Directory.Delete(dir,false);}catch(IOException){}
     }
     static int Verify(string[] args){
-        var temp=Path.Combine(Path.GetTempPath(),"AcerSwitch-"+Guid.NewGuid().ToString("N"));
+        var temp=Path.Combine(Path.GetTempPath(),"LaptopSwitch-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
         try{
             WriteApp(temp);
@@ -89,22 +90,50 @@ internal static class Installer
             Created.Add(driver);
             var zip=args.Length==2 ? File.ReadAllBytes(args[1]) : DriverPackage.Fetch();
             DriverPackage.Extract(zip,driver);
-            Console.WriteLine("Verified app payload, four shortcut targets, archive, installer, driver and signature.");
-            Console.WriteLine("Compatible Acer keyboard: "+Setup.Scope()+". ASUS connected: "+KeyboardSwitch.AsusReady()+".");
+            Console.WriteLine("Verified app payload, five shortcut targets, archive, installer, driver and signature.");
+            var ids=InputDevices.Present();
+            Console.WriteLine("Mapped {0} active PS/2 or HID keyboard interfaces. No system changes.",ids.Count);
+            foreach(string id in ids)
+                if(String.IsNullOrEmpty(Hardware.PrimaryId(id)))throw new InvalidDataException("Missing hardware identifier.");
             return 0;
         }finally{Rollback(temp);}
     }
-    static int Install(){
-        if(!Setup.Scope() || !KeyboardSwitch.BuiltIn().CanSwitchOff)
-            throw new InvalidOperationException("This build requires an Acer Predator PH315-53 with one working ACPI MSFT0001 PS/2 keyboard.");
-        if(KeyboardSwitch.Linked() || Directory.Exists(Dir))
-            throw new InvalidOperationException("An installation or filter already exists. Leave a working installation in place. This installer only supports a clean install.");
-        if(!KeyboardSwitch.AsusReady())throw new InvalidOperationException("Pair the ASUS KW100 over Bluetooth, wake it and test typing before running setup.");
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern bool IsWow64Process2(IntPtr process,out ushort guest,out ushort native);
+    static bool NativeX64(){
+        ushort guest,native;
+        try{
+            return IsWow64Process2(new IntPtr(-1),out guest,out native) && native==0x8664;
+        }catch(EntryPointNotFoundException){return false;}
+    }
+    static string Encode(string id){return Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(id));}
+    static string Decode(string data){return System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(data));}
+    static int Manage(){
+        string laptop=Hardware.Target;
+        if(!KeyboardSwitch.Linked())throw new InvalidOperationException("No version 3 installation was found.");
+        using(var manager=new KeyboardManager(laptop))manager.ShowDialog();
+        return 0;
+    }
+    static int Install(bool preview){
+        if(!preview && (Setup.Existing() || Directory.Exists(Dir)))
+            throw new InvalidOperationException("An installation or filter already exists. This version requires a clean install. See the README for upgrade instructions.");
+        string laptop,other;
+        using(var prompt=new Pairing(null)){
+            if(prompt.ShowDialog()!=DialogResult.OK)return 1;
+            laptop=prompt.Laptop;
+            other=prompt.External;
+        }
+        string pair="Laptop to switch off: "+Hardware.PrimaryId(laptop)+"\r\nExternal to keep on: "+Hardware.PrimaryId(other);
+        if(preview){
+            MessageBox.Show(pair+"\r\n\r\nTwo keyboards detected. No installation or settings changes were made.",Title);
+            return 0;
+        }
+        if(!InputDevices.PairValid(laptop,other))throw new InvalidOperationException("Reconnect both keyboards before running setup.");
         foreach(var link in Links(Menu,Desktop))
             if(File.Exists(link[0]))throw new IOException("A shortcut with this name already exists. "+link[0]);
         using(var key=Registry.CurrentUser.CreateSubKey(RunKey))
             if(key.GetValue(RunName)!=null)throw new InvalidOperationException("The automatic sign-in entry is already in use.");
-        if(MessageBox.Show("Install Acer Keyboard Switch for this account and start automatic switching at sign-in?\r\n\r\nSetup downloads Interception 1.0.1 from GitHub and installs its signed keyboard filter only on the Acer PS/2 keyboard. This affects every user of the laptop. Use only for non-commercial purposes. Security software or anti-cheat may reject this driver.\r\n\r\nKeep the ASUS connected. You will need to restart Windows once. Setup will not restart it for you.",
+        if(MessageBox.Show(pair+"\r\n\r\nContinue only if you pressed Space on the laptop FIRST and the external keyboard SECOND.\r\n\r\nInstall automatic switching at sign-in? Setup downloads Interception 1.0.1 and installs its signed filter on the first keyboard for all users. Use only for non-commercial purposes. Security software or anti-cheat may reject this driver.\r\n\r\nKeep the external keyboard connected. Restart Windows once after setup.",
             Title,MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return 1;
         byte[] zip=DriverPackage.Fetch();
         Directory.CreateDirectory(Dir);
@@ -115,16 +144,17 @@ internal static class Installer
             Created.Add(driver);
             DriverPackage.Extract(zip,driver);
             Shortcuts(Dir,Menu,Desktop,false);
-            int code=Elevated("--attach");
-            attached=KeyboardSwitch.Linked();
+            int code=Elevated("--attach "+Encode(laptop)+" "+Encode(other));
+            attached=KeyboardSwitch.Linked() && Hardware.Equal(Hardware.Target,laptop);
             if(code!=0 || !attached)
                 throw new InvalidOperationException("Setup could not confirm installation. Code "+code+". See the README for recovery instructions. Leave Windows security settings enabled.");
+            Hardware.Externals=new[]{other};
             using(var key=Registry.CurrentUser.CreateSubKey(RunKey))
                 key.SetValue(RunName,StartCommand,RegistryValueKind.String);
         }finally{
             if(!attached && !KeyboardSwitch.Linked())Rollback(Dir);
         }
-        MessageBox.Show("Installed. Save your work and restart Windows once. After sign-in, connect the ASUS KW100. Press Ctrl + Alt + K on it to switch manually.",Title);
+        MessageBox.Show("Installed. Save your work and restart Windows once. After sign-in, connect your saved keyboard. Press Ctrl + Alt + K on it to switch manually.",Title);
         return 0;
     }
     static void Release(string name){
@@ -134,8 +164,8 @@ internal static class Installer
     }
     static int Uninstall(){
         if(!String.Equals(Application.ExecutablePath,Path.Combine(Dir,Self),StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Use Uninstall Acer Keyboard Switch from the Start menu.");
-        if(MessageBox.Show("Restore keyboard input and remove the Acer driver, shortcuts and automatic switching? A restart is required after removal.",Title,
+            throw new InvalidOperationException("Use Uninstall Laptop Keyboard Switch from the Start menu.");
+        if(MessageBox.Show("Restore keyboard input and remove the keyboard filter, shortcuts and automatic switching? A restart is required after removal.",Title,
             MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return 1;
         Release("AutoQuit");Release("KeyboardRestore");
         Thread.Sleep(700);
@@ -148,24 +178,31 @@ internal static class Installer
             if(File.Exists(link[0]) && String.Equals((string)shell.CreateShortcut(link[0]).TargetPath,Path.Combine(Dir,link[1]),StringComparison.OrdinalIgnoreCase))
                 File.Delete(link[0]);
         }
+        Hardware.Externals=new string[0];
         foreach(string file in Payload)File.Delete(Path.Combine(Dir,file));
         File.Delete(Path.Combine(Dir,"keyboard.sys"));
-        MessageBox.Show("Filter removed. Restart Windows to finish. You can then delete the remaining installer in "+Dir+".",Title);
+        MessageBox.Show("Filter removed. Restart Windows to finish. Before reinstalling, remove the remaining setup file and empty folder at "+Dir+".",Title);
         return 0;
     }
     [STAThread]public static int Main(string[] args){
         string arg=args.Length>0?args[0]:"";
         bool privileged=arg=="--attach" || arg=="--detach";
         try{
+            if(!NativeX64())throw new PlatformNotSupportedException("Setup requires Windows 10 version 1709 or later on an Intel or AMD x64 laptop.");
             if(privileged){
                 if(!Admin())return 5;
-                return arg=="--attach"?Setup.Install():Setup.Remove();
+                if(arg=="--detach")return Setup.Remove();
+                if(args.Length!=3)return 87;
+                return Setup.Install(Decode(args[1]),Decode(args[2]));
             }
             if(arg=="--verify")return Verify(args);
+            Application.EnableVisualStyles();
+            if(arg=="--identify")return Install(true);
             if(Admin())throw new InvalidOperationException("Run setup normally from your own account. Setup requests elevation only for the driver.");
+            if(arg=="--keyboards")return Manage();
             if(arg=="--remove")return Uninstall();
             if(arg!="")return 87;
-            return Install();
+            return Install(false);
         }catch(Exception e){
             if(privileged)return 40000+Setup.stage;
             if(arg=="--verify")Console.Error.WriteLine(e.Message);

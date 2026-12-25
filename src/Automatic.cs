@@ -104,11 +104,12 @@ internal static class Automatic
                     if(reset){reset=false; connection.Reset();retries=0;}
                     if(locked || sleeping || quitting)continue;
                     try{
-                        if(!KeyboardSwitch.Linked()){
-                            if(IsEnabled())Configure(false);
-                            return 0;
+                        if(!KeyboardSwitch.Linked() || !Hardware.Keyboard(KeyboardSwitch.Target,true)){
+                            connection.Reset();
+                            retries=0;
+                            continue;
                         }
-                        bool ready=KeyboardSwitch.AsusReady();
+                        bool ready=Hardware.Ready();
                         if(!ready)retries=0;
                         if(!connection.Sample(ready,Running(Toggle)))continue;
                         if(locked || sleeping || quitting || stop.WaitOne(0))continue;
@@ -137,15 +138,15 @@ internal static class Automatic
             Application.EnableVisualStyles();
             if(arg=="--watch")return Watch();
             if(arg=="--status"){
-                Console.WriteLine("Sign-in enabled={0}, monitor running={1}, ASUS ready={2}, Acer filter installed={3}",
-                    IsEnabled(),Running(ExitEvent),KeyboardSwitch.AsusReady(),KeyboardSwitch.Linked());
+                Console.WriteLine("Sign-in enabled={0}, monitor running={1}, external ready={2}, laptop filter installed={3}",
+                    IsEnabled(),Running(ExitEvent),Hardware.Ready(),KeyboardSwitch.Linked());
                 return 0;
             }
             if(arg=="--enable" || arg=="--disable"){Configure(arg=="--enable");return 0;}
             if(arg!="--settings")return 87;
             bool on=IsEnabled();
             var question=on?"Turn off automatic switching?\r\n\r\nThe laptop keyboard will be restored if it was switched off automatically. Ctrl + Alt + K will still work."
-                :"Turn on automatic switching now and at sign-in?\r\n\r\nConnecting your ASUS KW100 turns the laptop keyboard off. Disconnecting it turns the laptop keyboard back on.";
+                :"Turn on automatic switching now and at sign-in?\r\n\r\nConnecting a saved keyboard turns the laptop keyboard off. Disconnecting the last one turns the laptop keyboard back on.";
             if(MessageBox.Show(question,Title,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes)
                 Configure(!on);
             else if(on && !Running(ExitEvent))Configure(true);

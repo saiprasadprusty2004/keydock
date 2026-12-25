@@ -10,16 +10,16 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("Acer Keyboard Filter Setup")]
-[assembly: AssemblyDescription("Acer Keyboard Filter Setup")]
+[assembly: AssemblyTitle("Laptop Keyboard Switch Setup")]
+[assembly: AssemblyDescription("Laptop Keyboard Switch Setup")]
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 class Setup
 {
-    static readonly string Target=KeyboardSwitch.Target;
-    static readonly string Key=@"SYSTEM\CurrentControlSet\Enum\"+Target;
-    const string Service=@"SYSTEM\CurrentControlSet\Services\keyboard";
+    static string Target;
+    static string Key { get { return Hardware.Devices+Target; } }
+    const string Service=Hardware.Service;
     const string ClassKey=@"SYSTEM\CurrentControlSet\Control\Class\{4d36e96b-e325-11ce-bfc1-08002be10318}";
-    const string Owner="Interception - Acer PS/2 keyboard only";
+    const string Owner="Interception - Laptop Keyboard Switch";
     const string Hash="2CB5EC142CFAC879BCE4A2F9549258DB972AEBBD24F4551B6B748B464EB7DBA9";
     static string Dest=Path.Combine(Environment.SystemDirectory,@"drivers\keyboard.sys");
     static string Source=Path.Combine(Application.StartupPath,"keyboard.sys");
@@ -49,11 +49,14 @@ class Setup
         info.UseShellExecute=false;info.CreateNoWindow=true;
         using(var p=Process.Start(info)){p.WaitForExit();return p.ExitCode;}
     }
-    internal static bool Scope()
+    internal static bool Existing(){
+        using(var key=Registry.LocalMachine.OpenSubKey(Service))
+            return key!=null || File.Exists(Dest) || Endpoint();
+    }
+    static bool Scope(bool removing=false)
     {
-        if(String.IsNullOrEmpty(Target) || CM_Locate_DevNodeW(out node,Target,0)!=0)return false;
-        if(!string.Equals((string)Get(Key,"Service"),"i8042prt",StringComparison.OrdinalIgnoreCase))return false;
-        if(!string.Equals((string)Get(Key,"ClassGUID"),"{4d36e96b-e325-11ce-bfc1-08002be10318}",StringComparison.OrdinalIgnoreCase))return false;
+        if(!Hardware.Keyboard(Target,!removing) || CM_Locate_DevNodeW(out node,Target,removing?1u:0u)!=0)return false;
+        if(removing)return true;
         var global=Get(ClassKey,"UpperFilters") as string[];
         return global!=null && !Array.Exists(global,n=>string.Equals(n,"keyboard",StringComparison.OrdinalIgnoreCase));
     }
@@ -75,7 +78,8 @@ class Setup
     }
     internal static int Remove()
     {
-        if(!Scope() || (string)Get(Service,"DisplayName")!=Owner || !Linked())return 81;
+        Target=Hardware.Target;
+        if(!Scope(true) || (string)Get(Service,"DisplayName")!=Owner || !Linked())return 81;
         if(File.Exists(Dest) && !Valid(Dest))return 82;
         if(Get(Key,"UpperFilters")!=null){
             if(!Linked())return 83;
@@ -85,11 +89,12 @@ class Setup
         if(Sc("delete keyboard")!=0)return 84;
         return RemoveFile()?0:85;
     }
-    internal static int Install(){
+    internal static int Install(string laptop,string other){
+        Target=laptop;
         stage=1;
         if(!Scope() || Get(Key,"UpperFilters")!=null || Convert.ToInt32(Get(Key,"ConfigFlags"))!=0)return 11;
-        if(Endpoint() || File.Exists(Dest) || Registry.LocalMachine.OpenSubKey(Service)!=null)return 12;
-        if(!Valid(Source) || !KeyboardSwitch.AsusReady())return 13;
+        if(Existing())return 12;
+        if(!Valid(Source) || !InputDevices.PairValid(Target,other))return 13;
         bool copied=false,created=false,committed=false;
         try{
             stage=2;
@@ -103,13 +108,15 @@ class Setup
             int rc=Sc("create keyboard type= kernel start= demand error= normal binPath= \"System32\\drivers\\keyboard.sys\" DisplayName= \""+Owner+"\"");
             if(rc!=0)return 10000+rc;
             created=true;
+            using(var service=Registry.LocalMachine.OpenSubKey(Service,true))
+                service.SetValue(Hardware.TargetName,Target,RegistryValueKind.String);
             stage=4;
             rc=Sc("start keyboard");
             if(rc!=0)return 20000+rc;
             Thread.Sleep(800);
             if(!Endpoint())return 15;
             stage=5;
-            if(!Scope() || Get(Key,"UpperFilters")!=null || !KeyboardSwitch.AsusReady() || !KeyboardSwitch.BuiltIn().CanSwitchOff)return 16;
+            if(!Scope() || Get(Key,"UpperFilters")!=null || !InputDevices.PairValid(Target,other))return 16;
             uint cr=Set(true);
             if(cr!=0)return 30000+(int)cr;
             committed=Linked();
